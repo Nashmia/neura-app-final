@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { findPatientForUser, getCollections } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { transcriptionPrompt } from "@/lib/transcription";
 import { computeSpeechMarkers, type WordTiming } from "@/lib/speech-markers";
 
 export const maxDuration = 30;
@@ -13,7 +15,13 @@ const MAX_BYTES = 8 * 1024 * 1024; // about 8 minutes of compressed speech; reco
  *
  * Whisper also returns each word's timing, from which we compute speech markers (pace, pauses,
  * delay before answering, fillers; see lib/speech-markers.ts). The check-in saves those with the
- * answer. The prompt nudges Whisper to keep "um"/"uh", which it otherwise tends to tidy away.
+ * answer.
+ *
+ * The prompt (lib/transcription.ts) gives Whisper the question being answered and the names of the
+ * patient and their family, so short answers like "Priya" are heard as names rather than as
+ * similar-sounding words, and keeps the "um"/"uh" the speech markers count. English is set
+ * explicitly (GROQ_STT_LANGUAGE overrides; "auto" lets Whisper guess) so a short or accented
+ * answer isn't transcribed as another language.
  */
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -29,6 +37,12 @@ export async function POST(request: Request) {
   const audio = form?.get("audio");
   if (!(audio instanceof Blob) || audio.size === 0) return NextResponse.json({ error: "No recording received. Please try again." }, { status: 400 });
   if (audio.size > MAX_BYTES) return NextResponse.json({ error: "That recording is too long. Please keep it under a minute." }, { status: 413 });
+  const context = String(form?.get("context") ?? "");
+
+  // Names are only a hint: if the lookup fails, transcription still goes ahead without them.
+  const patient = await getCollections()
+    .then((collections) => findPatientForUser(collections, user.id))
+    .catch(() => null);
 
   const upstream = new FormData();
   const type = audio.type || "audio/webm";
@@ -37,7 +51,9 @@ export async function POST(request: Request) {
   upstream.append("response_format", "verbose_json");
   upstream.append("timestamp_granularities[]", "word");
   upstream.append("timestamp_granularities[]", "segment");
-  upstream.append("prompt", "Umm, let me think... uh, hmm. Well, I- I think it's, er, Tuesday.");
+  upstream.append("prompt", transcriptionPrompt(context, patient ? [patient.name, ...(patient.contacts ?? []).map((c) => c.name)] : []));
+  const language = process.env.GROQ_STT_LANGUAGE || "en";
+  if (language !== "auto") upstream.append("language", language);
   upstream.append("temperature", "0");
 
   try {
@@ -52,7 +68,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Couldn't understand the recording right now. Please try again or type instead." }, { status: 502 });
     }
     const data = (await r.json()) as { text?: string; duration?: number; words?: WordTiming[] };
-    const text = (data.text ?? "").trim();
+    const raw = (data.text ?? "").trim();
+    // The prompt ends mid-sentence, so Whisper sometimes starts in lower case.
+    const text = raw.charAt(0).toUpperCase() + raw.slice(1);
     if (!text) return NextResponse.json({ error: "I didn't catch any words. Please try again, a little closer to the microphone." }, { status: 422 });
     const speech = Array.isArray(data.words) ? computeSpeechMarkers(data.words, Number(data.duration) || 0) : null;
     return NextResponse.json({ text, speech });

@@ -364,6 +364,7 @@ export default function ChatPage() {
               <VoiceInputButton
                 disabled={sending || Boolean(result) || !sessionId}
                 onAudio={measureTone}
+                context={[...messages].reverse().find((m) => m.role === "assistant")?.text}
                 onText={(text, speech) => {
                   setError(null);
                   if (speech) speechParts.current.push(speech);

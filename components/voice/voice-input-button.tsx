@@ -13,10 +13,12 @@ const MAX_SECONDS = 60;
  * markers measured from that recording when available. Typing always still
  * works. Hidden in browsers that can't record audio. `onAudio` also receives
  * each recording (the check-in measures its voice tone on the device).
+ * `context` (the question being answered) helps Whisper hear the answer.
  */
-export function VoiceInputButton({ onText, onAudio, onError, disabled, className }: {
+export function VoiceInputButton({ onText, onAudio, onError, context, disabled, className }: {
   onText: (text: string, speech: SpeechMarkers | null) => void;
   onAudio?: (recording: Blob) => void;
+  context?: string;
   onError: (message: string) => void;
   disabled?: boolean;
   className?: string;
@@ -83,6 +85,7 @@ export function VoiceInputButton({ onText, onAudio, onError, disabled, className
     try {
       const form = new FormData();
       form.append("audio", blob);
+      if (context) form.append("context", context.slice(0, 300));
       const r = await fetch("/api/transcribe", { method: "POST", body: form });
       if (r.status === 401) return redirectToLogin();
       const d = await r.json().catch(() => ({}));
