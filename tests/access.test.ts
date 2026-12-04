@@ -35,3 +35,17 @@ test("only same-site paths are accepted as a post-login destination", () => {
   assert.equal(safeNextPath(null), null);
   assert.equal(safeNextPath(""), null);
 });
+
+test("doctors use the doctor portal and never the caregiver areas", () => {
+  const doctor = { signedIn: true, hasPatient: false, role: "doctor" as const };
+  assert.equal(accessRedirect("doctor", doctor, "/doctor"), null);
+  assert.equal(accessRedirect("app", doctor, "/dashboard"), "/doctor");
+  assert.equal(accessRedirect("onboarding", doctor, "/onboarding"), "/doctor");
+  assert.equal(accessRedirect("auth", doctor, "/login"), "/doctor");
+});
+
+test("caregivers can't open the doctor portal", () => {
+  assert.equal(accessRedirect("doctor", onboarded, "/doctor"), "/dashboard");
+  assert.equal(accessRedirect("doctor", newUser, "/doctor"), "/onboarding");
+  assert.equal(accessRedirect("doctor", out, "/doctor/patients/p1"), "/login?next=%2Fdoctor%2Fpatients%2Fp1");
+});

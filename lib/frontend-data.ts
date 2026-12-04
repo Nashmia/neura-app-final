@@ -1,4 +1,4 @@
-import { Activity, Brain, CalendarCheck, HeartPulse, Home, LayoutDashboard, MessageCircle, Pill, Settings, ShieldCheck, Sparkles } from "lucide-react";
+import { Activity, Brain, CalendarCheck, HeartPulse, Home, LayoutDashboard, MessageCircle, Pill, Settings, ShieldCheck, Sparkles, Users } from "lucide-react";
 
 export const landingFeatures = [
   { icon: Brain, title: "Guided cognitive activities", description: "Offer supervised memory, recognition, and other cognitive exercises through a simple, easy-to-follow interface." },
@@ -29,6 +29,12 @@ export const sidebarItems = [
   { icon: CalendarCheck, label: "Appointments", href: "/appointments" },
   { icon: HeartPulse, label: "Journal", href: "/journal" },
   { icon: Settings, label: "Profile & settings", href: "/settings" },
+  { icon: Home, label: "Landing", href: "/" },
+];
+
+// The doctor portal's menu (components/layout/app-sidebar.tsx, variant "doctor").
+export const doctorSidebarItems = [
+  { icon: Users, label: "My patients", href: "/doctor" },
   { icon: Home, label: "Landing", href: "/" },
 ];
 

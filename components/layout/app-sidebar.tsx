@@ -5,11 +5,19 @@ import { useEffect, useState } from "react";
 import { LogOut, Menu, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Logo } from "@/components/layout/logo";
-import { sidebarItems } from "@/lib/frontend-data";
+import { doctorSidebarItems, sidebarItems } from "@/lib/frontend-data";
 import { cn } from "@/lib/utils";
 
-function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
+export type SidebarVariant = "caregiver" | "doctor";
+
+const FOOTER: Record<SidebarVariant, { title: string; text: string }> = {
+  caregiver: { title: "Care workspace", text: "Review progress, update medicines, and start patient-friendly quizzes." },
+  doctor: { title: "Doctor portal", text: "Follow your patients' home care between appointments. Records are entered by their caregivers." },
+};
+
+function SidebarContent({ onNavigate, variant }: { onNavigate?: () => void; variant: SidebarVariant }) {
   const pathname = usePathname();
+  const items = variant === "doctor" ? doctorSidebarItems : sidebarItems;
   const [signingOut, setSigningOut] = useState(false);
 
   // A full page replace (not client navigation) so no signed-in screen stays in
@@ -26,9 +34,10 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col">
       <nav className="space-y-1">
-        {sidebarItems.map((item) => {
+        {items.map((item) => {
           const Icon = item.icon;
-          const active = pathname === item.href;
+          // The doctor's patient pages live under /doctor/patients, so "My patients" stays highlighted there.
+          const active = pathname === item.href || (item.href === "/doctor" && pathname.startsWith("/doctor/patients"));
           return (
             <Link
               key={item.label}
@@ -48,8 +57,8 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
 
       <div className="mt-auto rounded-[1.25rem] border border-white/10 bg-white/[0.05] p-5">
-        <h3 className="text-lg text-white">Care workspace</h3>
-        <p className="mt-1.5 text-[13px] leading-5 text-white/65">Review progress, update medicines, and start patient-friendly quizzes.</p>
+        <h3 className="text-lg text-white">{FOOTER[variant].title}</h3>
+        <p className="mt-1.5 text-[13px] leading-5 text-white/65">{FOOTER[variant].text}</p>
         <button onClick={logout} disabled={signingOut} className="mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-full bg-periwinkle text-sm font-medium text-navy transition hover:bg-[#9dadff] disabled:opacity-70">
           <LogOut className="size-4" /> {signingOut ? "Signing out..." : "Logout"}
         </button>
@@ -59,7 +68,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 /** Navy sidebar on large screens; a top bar with a slide-in menu on smaller ones. */
-export function AppSidebar() {
+export function AppSidebar({ variant = "caregiver" }: { variant?: SidebarVariant }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   useEffect(() => setOpen(false), [pathname]);
@@ -68,7 +77,7 @@ export function AppSidebar() {
     <>
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col bg-navy px-5 pb-5 pt-7 lg:flex">
         <Logo tone="light" className="mb-9 px-2" />
-        <SidebarContent />
+        <SidebarContent variant={variant} />
       </aside>
 
       <div className="sticky top-0 z-40 flex h-16 items-center justify-between bg-navy px-4 lg:hidden">
@@ -84,7 +93,7 @@ export function AppSidebar() {
               <Logo tone="light" textClassName="text-[1.4rem]" />
               <button onClick={() => setOpen(false)} aria-label="Close menu" className="grid size-9 place-items-center rounded-full text-white hover:bg-white/10"><X className="size-5" /></button>
             </div>
-            <SidebarContent onNavigate={() => setOpen(false)} />
+            <SidebarContent variant={variant} onNavigate={() => setOpen(false)} />
           </div>
         </div>
       )}

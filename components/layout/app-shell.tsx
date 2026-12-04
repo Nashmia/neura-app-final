@@ -1,4 +1,4 @@
-import { AppSidebar } from "@/components/layout/app-sidebar";
+import { AppSidebar, type SidebarVariant } from "@/components/layout/app-sidebar";
 
 /**
  * Page frame for the signed-in app: the navy sidebar plus a page header with an
@@ -10,7 +10,9 @@ export function AppShell({
   description,
   actions,
   children,
+  variant = "caregiver",
 }: {
+  variant?: SidebarVariant;
   eyebrow?: string;
   title: React.ReactNode;
   description?: React.ReactNode;
@@ -19,7 +21,7 @@ export function AppShell({
 }) {
   return (
     <main className="min-h-screen bg-background">
-      <AppSidebar />
+      <AppSidebar variant={variant} />
       <section className="lg:pl-[264px]">
         <header className="mx-auto flex max-w-[1400px] flex-col gap-5 px-4 pb-2 pt-8 sm:px-6 md:flex-row md:items-end md:justify-between lg:px-10 lg:pt-11">
           <div className="min-w-0">

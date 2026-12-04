@@ -557,6 +557,24 @@ All ready-made models, no training. Each one falls back to the earlier behaviour
 
 ---
 
+## 14D. Doctor portal (4 Dec 2026)
+
+A second user role. Neura now has **caregiver** and **doctor** accounts; a doctor follows several patients read-only.
+
+| Part | What it does | Where |
+|---|---|---|
+| Doctor accounts | Sign-up asks "I'm a caregiver / I'm a doctor"; doctors add their clinic. Stored as `users.role` (absent = caregiver) | `app/signup`, `app/api/auth/signup` |
+| Access rules | A new `doctor` area. Doctors are always sent to `/doctor` and can't open caregiver pages; caregivers can't open the portal. Doctors also can't create a patient or accept a caregiver invite (both APIs return 403) | `lib/access.ts` (unit-tested), `lib/guard.ts` |
+| Connecting | A caregiver adds the doctor by their account email in **Settings → Doctors**, and can remove them; this sets `patients.doctorIds` | `components/settings/doctor-connect-card.tsx`, `app/api/patient/doctors` |
+| Portal dashboard | `/doctor`: summary figures and every connected patient ranked by who needs attention, with search and a "Needs attention" filter | `app/doctor/page.tsx`, `components/doctor/patient-list.tsx` |
+| Attention flags | From the ML signals already in the app: unusually low score (z-score) and declining trend (regression) are *high*; lower mood (z-score), caregiver strain (VADER) and overdue check-ins are *medium*; pending doses and a sad or tense voice tone (wav2vec2) are *info* | `lib/doctor-portal.ts` (unit-tested) |
+| Patient page | `/doctor/patients/[id]`: the flags with explanations, the full clinical summary (shared with share links), speech markers and voice tone, printable | `app/doctor/patients/[id]/page.tsx`, `components/doctor/clinical-summary.tsx` |
+| Clinical notes | The doctor writes notes on a patient; caregivers see the latest on their dashboard ("From the doctor"). A doctor can withdraw their own notes | `components/doctor/clinical-notes.tsx`, `app/api/doctor/notes`, `clinicalNotes` collection |
+
+A doctor sees only patients whose caregivers connected them; any other patient id returns 404, and removing the doctor ends access immediately. The public share links (`/doctor/[code]`) still work for doctors without an account.
+
+---
+
 ## 15. Testing
 
 - **43 automated tests** (`npm test`, all passing on 19 Oct) covering:

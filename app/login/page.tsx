@@ -36,17 +36,17 @@ export default function LoginPage() {
     const nextPath = safeNextPath(params.get("next"));
     setNext(nextPath);
     // Already signed in? Skip the form.
-    fetch("/api/me").then((r) => r.json()).then((me) => { if (me?.user) router.replace(nextPath ?? (me.patient ? "/dashboard" : "/onboarding")); }).catch(() => {});
+    fetch("/api/me").then((r) => r.json()).then((me) => { if (me?.user) router.replace(nextPath ?? me.home); }).catch(() => {});
   }, [router, setValue]);
 
   async function onSubmit(values: Values) {
     setServerError("");
     try {
-      const result = await api<{ hasPatient: boolean }>("/api/auth/login", { method: "POST", body: JSON.stringify(values) });
+      const result = await api<{ hasPatient: boolean; home: string }>("/api/auth/login", { method: "POST", body: JSON.stringify(values) });
       // Keep the button busy until the next page has loaded, so it can't be clicked twice.
       setRedirecting(true);
       // Back to where they were going (an invite, or the page their session expired on); the route guard re-checks access there.
-      router.replace(next ?? (result.hasPatient ? "/dashboard" : "/onboarding"));
+      router.replace(next ?? result.home);
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       setServerError(message && message !== "Failed to fetch" && message !== "Request failed" ? message : "Couldn't reach the server. Check your connection and try again.");

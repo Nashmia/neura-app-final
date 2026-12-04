@@ -11,6 +11,8 @@ import { createPatientForCaregiver, patientInput } from "@/lib/profile";
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Please log in first." }, { status: 401 });
+  // Doctor accounts never own a patient profile: they only read connected patients in the doctor portal.
+  if (user.role === "doctor") return NextResponse.json({ error: "Doctor accounts can't create a patient profile." }, { status: 403 });
 
   const parsed = patientInput.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "Please complete all required fields." }, { status: 400 });

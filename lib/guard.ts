@@ -13,7 +13,9 @@ import { accessRedirect, type Area } from "@/lib/access";
  */
 export async function guard(area: Area, path: string) {
   const user = await getCurrentUser();
-  const hasPatient = user ? Boolean(await findPatientForUser(await getCollections(), user.id)) : false;
-  const target = accessRedirect(area, { signedIn: Boolean(user), hasPatient }, path);
+  const role = user?.role === "doctor" ? "doctor" : "caregiver";
+  const hasPatient = user && role === "caregiver" ? Boolean(await findPatientForUser(await getCollections(), user.id)) : false;
+  const target = accessRedirect(area, { signedIn: Boolean(user), hasPatient, role }, path);
   if (target) redirect(target);
+  return user!;
 }

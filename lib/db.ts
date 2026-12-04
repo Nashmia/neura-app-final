@@ -3,7 +3,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
 import { getMongoDb } from "@/lib/mongodb";
-import type { User, Patient, Medication, QuizSession, QuizTranscript, Appointment, JournalEntry, KnowledgeChunk, JournalEmbedding, AssistantTopic, CareDigest } from "@/lib/types";
+import type { User, Patient, Medication, QuizSession, QuizTranscript, Appointment, JournalEntry, KnowledgeChunk, JournalEmbedding, AssistantTopic, CareDigest, ClinicalNote } from "@/lib/types";
 
 /**
  * Data access layer (dual-mode).
@@ -53,6 +53,7 @@ type FileShape = {
   journalEmbeddings: Row[];
   assistantTopics: Row[];
   careDigests: Row[];
+  clinicalNotes: Row[];
 };
 
 const emptyFileShape: FileShape = {
@@ -68,6 +69,7 @@ const emptyFileShape: FileShape = {
   journalEmbeddings: [],
   assistantTopics: [],
   careDigests: [],
+  clinicalNotes: [],
 };
 
 async function readFile(): Promise<FileShape> {
@@ -158,6 +160,7 @@ export async function getCollections(): Promise<{
   journalEmbeddings: DataCollection<JournalEmbedding>;
   assistantTopics: DataCollection<AssistantTopic>;
   careDigests: DataCollection<CareDigest>;
+  clinicalNotes: DataCollection<ClinicalNote>;
 }> {
   if (!process.env.MONGODB_URI) {
     // Local development fallback — no database required.
@@ -173,6 +176,7 @@ export async function getCollections(): Promise<{
       journalEmbeddings: new JsonCollection<JournalEmbedding>("journalEmbeddings"),
       assistantTopics: new JsonCollection<AssistantTopic>("assistantTopics"),
       careDigests: new JsonCollection<CareDigest>("careDigests"),
+      clinicalNotes: new JsonCollection<ClinicalNote>("clinicalNotes"),
     };
   }
 
@@ -189,6 +193,7 @@ export async function getCollections(): Promise<{
     journalEmbeddings: db.collection("journalEmbeddings") as unknown as DataCollection<JournalEmbedding>,
     assistantTopics: db.collection("assistantTopics") as unknown as DataCollection<AssistantTopic>,
     careDigests: db.collection("careDigests") as unknown as DataCollection<CareDigest>,
+    clinicalNotes: db.collection("clinicalNotes") as unknown as DataCollection<ClinicalNote>,
   };
 }
 
@@ -210,6 +215,16 @@ export async function findPatientForUser(
   userId: string
 ): Promise<Patient | null> {
   return collections.patients.findOne({ caregiverIds: userId }, withoutMongoId);
+}
+
+/** The patients a doctor account has been connected to by their caregivers. */
+export async function findPatientsForDoctor(collections: { patients: DataCollection<Patient> }, doctorId: string): Promise<Patient[]> {
+  return collections.patients.find({ doctorIds: doctorId }, withoutMongoId).toArray();
+}
+
+/** One patient, only if this doctor is connected to it (otherwise null: never reveal other patients). */
+export async function findPatientForDoctor(collections: { patients: DataCollection<Patient> }, doctorId: string, patientId: string): Promise<Patient | null> {
+  return collections.patients.findOne({ id: patientId, doctorIds: doctorId }, withoutMongoId);
 }
 
 /* ------------------------------------------------------------------ */

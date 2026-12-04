@@ -8,6 +8,8 @@ const schema = z.object({ code: z.string().min(1) });
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Please log in first." }, { status: 401 });
+  // Doctors follow patients read-only through the doctor portal; caregiver invites would give write access.
+  if (user.role === "doctor") return NextResponse.json({ error: "Doctor accounts can't join as a caregiver. Ask the caregiver to connect you under Settings → Doctors instead." }, { status: 403 });
 
   const parsed = schema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json({ error: "Invite code is required." }, { status: 400 });

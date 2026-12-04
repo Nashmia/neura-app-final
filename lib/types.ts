@@ -8,6 +8,9 @@ export type User = {
   phone: string;
   passwordHash: string;
   createdAt: string;
+  // "doctor" accounts use the doctor portal (/doctor); everyone else is a caregiver. Absent = caregiver.
+  role?: "caregiver" | "doctor";
+  clinic?: string; // doctors only: practice or hospital, shown to caregivers when they connect
   // Bumped on password reset so every existing session cookie stops working.
   sessionVersion?: number;
   // Login lockout after repeated wrong passwords.
@@ -44,6 +47,8 @@ export type Patient = {
   quizDifficulty: string;
   // Bumped to revoke every doctor share link issued so far (lib/auth.ts).
   doctorShareVersion?: number;
+  // Doctor accounts the caregiver connected; they see this patient in the doctor portal (read-only).
+  doctorIds?: string[];
   createdAt: string;
   updatedAt: string;
 };
@@ -129,6 +134,9 @@ export type JournalEmbedding = { entryId: string; patientId: string; embedding: 
 
 /** Topic of one Care Assistant question (the question text itself is not stored). */
 export type AssistantTopic = { id: string; patientId: string; topic: string; createdAt: string };
+
+/** A note a connected doctor writes on a patient; the caregivers see it on their dashboard. */
+export type ClinicalNote = { id: string; patientId: string; doctorId: string; doctorName: string; text: string; createdAt: string };
 
 /** The AI-written care digest, cached for a day per patient. */
 export type CareDigest = { id: string; patientId: string; day: string; text: string; model: string; createdAt: string };

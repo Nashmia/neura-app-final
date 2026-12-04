@@ -18,6 +18,12 @@ export async function GET() {
   const sessions = await quizSessions.find({ patientId: patient.id }, withoutMongoId).toArray();
   const appointments = await apptCol.find({ patientId: patient.id }, withoutMongoId).toArray();
   const journalEntries = await journalCol.find({ patientId: patient.id }, withoutMongoId).toArray();
+  // Notes from the patient's connected doctors (doctor portal); withdrawn notes are stored empty.
+  const doctorNotes = (await collections.clinicalNotes.find({ patientId: patient.id }, withoutMongoId).toArray())
+    .filter((n) => n.text && (patient.doctorIds ?? []).includes(n.doctorId))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 3)
+    .map(({ id, doctorName, text, createdAt }) => ({ id, doctorName, text, createdAt }));
   const latest = sessions.at(-1);
   const score = latest ? Math.round((latest.score / latest.total) * 100) : null;
   const taken = medications.filter((item) => item.status === "Taken").length;
@@ -90,6 +96,7 @@ export async function GET() {
     scoreTrend: trend && { status: trend.status, change: trend.change, sessions: trend.sessions, latestUnusuallyLow: trend.latestUnusuallyLow, note: trendNote },
     moodChart,
     moodAnomaly: anomaly,
+    doctorNotes,
     speech,
     upcomingAppointments,
     notifications: [

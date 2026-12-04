@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { CaregiverProfileForm } from "@/components/settings/caregiver-profile-form";
 import { PatientProfileForm } from "@/components/settings/patient-profile-form";
 import { DoctorShareCard } from "@/components/settings/doctor-share-card";
+import { DoctorConnectCard } from "@/components/settings/doctor-connect-card";
 import { redirectToLogin } from "@/lib/utils";
 
 type Caregiver = { id: string; name: string; email: string };
@@ -71,6 +72,7 @@ export default function SettingsPage() {
               <div className="min-w-0"><PatientProfileForm onSaved={setPatientName} /></div>
             </div>
             <div id="care-team" className="grid scroll-mt-24 gap-6 lg:grid-cols-[1fr_380px]">
+              <div className="min-w-0 space-y-6">
               <Card>
                 <CardContent className="p-6">
                   <div className="mb-6 flex items-center gap-3">
@@ -105,6 +107,8 @@ export default function SettingsPage() {
                   )}
                 </CardContent>
               </Card>
+              <DoctorConnectCard />
+              </div>
 
               <div className="space-y-6">
               <Card>
