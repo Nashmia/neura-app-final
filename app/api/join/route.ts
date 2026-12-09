@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser, verifyInviteCode } from "@/lib/auth";
 import { findPatientForUser, getCollections, withoutMongoId } from "@/lib/db";
+import { notifySafely } from "@/lib/notifications";
 
 const schema = z.object({ code: z.string().min(1) });
 
@@ -31,5 +32,12 @@ export async function POST(request: Request) {
   }
 
   await collections.patients.updateOne({ id: patient.id }, { $set: { caregiverIds: [...patient.caregiverIds, user.id] } });
+  await notifySafely(collections.notifications, patient.caregiverIds, {
+    kind: "caregiver",
+    title: "New caregiver joined",
+    body: `${user.name} joined ${patient.name}'s care team.`,
+    href: "/settings#care-team",
+    key: `join:${patient.id}:${user.id}`,
+  });
   return NextResponse.json({ patient: { id: patient.id, name: patient.name } });
 }

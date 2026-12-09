@@ -573,6 +573,20 @@ A second user role. Neura now has **caregiver** and **doctor** accounts; a docto
 
 A doctor sees only patients whose caregivers connected them; any other patient id returns 404, and removing the doctor ends access immediately. The public share links (`/doctor/[code]`) still work for doctors without an account.
 
+## 14E. Notifications (9 Dec 2026)
+
+A bell with an unread count in the sidebar (and the mobile top bar) for caregivers and doctors, a dropdown of recent notifications that link to the right page, "mark all read", and optional desktop alerts while Neura is open (the browser's Notification API). The dashboard's Notifications card shows the same live feed.
+
+| Who | Notified when | How |
+|---|---|---|
+| Caregivers | A connected doctor writes a clinical note; another caregiver joins the care team | Event, written when it happens |
+| Caregivers | Doses still pending; an appointment in the next 48 hours; no check-in for 7 days | Reminder, worked out from the records when the bell loads |
+| Doctors | A caregiver connects them to a patient; a completed check-in leaves a patient "needs review" | Event |
+
+`lib/notifications.ts` (unit-tested), `app/api/notifications`, `components/layout/notification-bell.tsx`, `notifications` collection. Each notification has a key stored once per person (the MongoDB `_id` is person + key), so reminders don't pile up and simultaneous requests can't create duplicates.
+
+The same work fixed a data-loss bug in the **local** JSON database used in development: simultaneous requests could read a half-written file, treat it as empty and save an empty database over everything. Writes now go one at a time through a queue and replace the file atomically (`lib/db.ts`). Production (MongoDB) was never affected.
+
 ---
 
 ## 15. Testing

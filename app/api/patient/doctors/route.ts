@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { readJsonBody } from "@/lib/chat-validation";
 import { findPatientForUser, getCollections, withoutMongoId } from "@/lib/db";
+import { notifySafely } from "@/lib/notifications";
 
 /**
  * The patient's connected doctors, managed by any of the patient's caregivers.
@@ -50,6 +51,13 @@ export async function POST(request: Request) {
 
   const next = [...doctorIds, doctor.id];
   await c.collections.patients.updateOne({ id: c.patient.id }, { $set: { doctorIds: next, updatedAt: new Date().toISOString() } });
+  await notifySafely(c.collections.notifications, [doctor.id], {
+    kind: "doctor",
+    title: "New patient connected",
+    body: `${c.user.name} connected you to ${c.patient.name}'s care records.`,
+    href: `/doctor/patients/${encodeURIComponent(c.patient.id)}`,
+    key: `connect:${c.patient.id}:${doctor.id}:${Date.now()}`, // reconnecting later notifies again
+  });
   return NextResponse.json({ doctors: await doctorList(c.collections, next) });
 }
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { readJsonBody } from "@/lib/chat-validation";
 import { createId, findPatientForDoctor, getCollections, withoutMongoId } from "@/lib/db";
+import { notifySafely } from "@/lib/notifications";
 import type { ClinicalNote } from "@/lib/types";
 
 /** Clinical notes: a connected doctor writes them on a patient; the patient's caregivers read them. */
@@ -25,10 +26,18 @@ export async function POST(request: Request) {
   const parsed = createSchema.safeParse(body.data);
   if (!parsed.success) return NextResponse.json({ error: "Write a note of up to 2000 characters." }, { status: 400 });
   // 404 rather than 403, so a doctor can't probe which patient ids exist.
-  if (!(await findPatientForDoctor(d.collections, d.user.id, parsed.data.patientId))) return NextResponse.json({ error: "Patient not found." }, { status: 404 });
+  const patient = await findPatientForDoctor(d.collections, d.user.id, parsed.data.patientId);
+  if (!patient) return NextResponse.json({ error: "Patient not found." }, { status: 404 });
 
   const note: ClinicalNote = { id: createId("note"), patientId: parsed.data.patientId, doctorId: d.user.id, doctorName: d.user.name, text: parsed.data.text, createdAt: new Date().toISOString() };
   await d.collections.clinicalNotes.insertOne(note);
+  await notifySafely(d.collections.notifications, patient.caregiverIds, {
+    kind: "note",
+    title: `New note from ${d.user.name}`,
+    body: note.text.length > 140 ? `${note.text.slice(0, 137)}…` : note.text,
+    href: "/dashboard",
+    key: `note:${note.id}`,
+  });
   return NextResponse.json({ note });
 }
 

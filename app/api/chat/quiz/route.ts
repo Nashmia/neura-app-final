@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { readJsonBody } from "@/lib/chat-validation";
-import { findPatientForUser, getCollections } from "@/lib/db";
+import { findPatientForUser, getCollections, withoutMongoId } from "@/lib/db";
+import { patientOverview } from "@/lib/doctor-portal";
+import { notifySafely } from "@/lib/notifications";
+import type { Patient } from "@/lib/types";
 import { describePhoto, runQuizTurn, type HistoryTurn, type QuizTurn } from "@/lib/gemini";
 import { runGroqJsonTurn } from "@/lib/groq";
 import { handleQuizTurn } from "@/lib/quiz";
@@ -57,6 +60,29 @@ async function runTurn(systemInstruction: string, history: HistoryTurn[]): Promi
   }
 }
 
+/** After a check-in, tells the patient's connected doctors when it leaves the patient needing review. */
+async function alertDoctorsIfFlagged(collections: Awaited<ReturnType<typeof getCollections>>, patient: Patient, sessionId: string) {
+  try {
+    const q = { patientId: patient.id };
+    const [sessions, journal, medications] = await Promise.all([
+      collections.quizSessions.find(q, withoutMongoId).toArray(),
+      collections.journalEntries.find(q, withoutMongoId).toArray(),
+      collections.medications.find(q, withoutMongoId).toArray(),
+    ]);
+    const overview = patientOverview({ patient, sessions, journal, medications });
+    if (overview.attention !== "high") return;
+    await notifySafely(collections.notifications, patient.doctorIds ?? [], {
+      kind: "flag",
+      title: `${patient.name} needs review`,
+      body: `After today's check-in (${overview.latestScore}%): ${overview.flags.filter((f) => f.level === "high").map((f) => f.label.toLowerCase()).join(", ")}.`,
+      href: `/doctor/patients/${encodeURIComponent(patient.id)}`,
+      key: `flag:${sessionId}`,
+    });
+  } catch (error) {
+    console.warn("Doctor alert skipped:", error instanceof Error ? error.message : error);
+  }
+}
+
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Please log in first." }, { status: 401 });
@@ -91,6 +117,7 @@ export async function POST(request: Request) {
       },
     });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    if (result.turn.type === "complete" && patient.doctorIds?.length) await alertDoctorsIfFlagged(collections, patient, result.sessionId);
     return NextResponse.json({ sessionId: result.sessionId, turn: result.turn, speech: result.speech ?? null, voiceTone: result.voiceTone ?? null });
   } catch (error) {
     console.error(error);

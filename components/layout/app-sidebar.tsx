@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { LogOut, Menu, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Logo } from "@/components/layout/logo";
+import { NotificationBell } from "@/components/layout/notification-bell";
 import { doctorSidebarItems, sidebarItems } from "@/lib/frontend-data";
 import { cn } from "@/lib/utils";
 
@@ -76,13 +77,19 @@ export function AppSidebar({ variant = "caregiver" }: { variant?: SidebarVariant
   return (
     <>
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col bg-navy px-5 pb-5 pt-7 lg:flex">
-        <Logo tone="light" className="mb-9 px-2" />
+        <div className="mb-9 flex items-center justify-between px-2">
+          <Logo tone="light" />
+          <NotificationBell placement="sidebar" />
+        </div>
         <SidebarContent variant={variant} />
       </aside>
 
       <div className="sticky top-0 z-40 flex h-16 items-center justify-between bg-navy px-4 lg:hidden">
         <Logo tone="light" textClassName="text-[1.4rem]" />
-        <button onClick={() => setOpen(true)} aria-label="Open menu" className="grid size-10 place-items-center rounded-full text-white hover:bg-white/10"><Menu className="size-5" /></button>
+        <div className="flex items-center gap-1">
+          <NotificationBell placement="topbar" />
+          <button onClick={() => setOpen(true)} aria-label="Open menu" className="grid size-10 place-items-center rounded-full text-white hover:bg-white/10"><Menu className="size-5" /></button>
+        </div>
       </div>
 
       {open && (

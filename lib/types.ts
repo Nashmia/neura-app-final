@@ -135,6 +135,19 @@ export type JournalEmbedding = { entryId: string; patientId: string; embedding: 
 /** Topic of one Care Assistant question (the question text itself is not stored). */
 export type AssistantTopic = { id: string; patientId: string; topic: string; createdAt: string };
 
+/** One item in a person's notification bell (lib/notifications.ts). `key` makes each one unique per person. */
+export type Notification = {
+  id: string;
+  userId: string;
+  kind: "note" | "doctor" | "flag" | "caregiver" | "medication" | "appointment" | "checkin";
+  title: string;
+  body: string;
+  href: string;
+  key: string;
+  read: boolean;
+  createdAt: string;
+};
+
 /** A note a connected doctor writes on a patient; the caregivers see it on their dashboard. */
 export type ClinicalNote = { id: string; patientId: string; doctorId: string; doctorName: string; text: string; createdAt: string };
 

@@ -3,7 +3,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
 import { getMongoDb } from "@/lib/mongodb";
-import type { User, Patient, Medication, QuizSession, QuizTranscript, Appointment, JournalEntry, KnowledgeChunk, JournalEmbedding, AssistantTopic, CareDigest, ClinicalNote } from "@/lib/types";
+import type { User, Patient, Medication, QuizSession, QuizTranscript, Appointment, JournalEntry, KnowledgeChunk, JournalEmbedding, AssistantTopic, CareDigest, ClinicalNote, Notification } from "@/lib/types";
 
 /**
  * Data access layer (dual-mode).
@@ -54,6 +54,7 @@ type FileShape = {
   assistantTopics: Row[];
   careDigests: Row[];
   clinicalNotes: Row[];
+  notifications: Row[];
 };
 
 const emptyFileShape: FileShape = {
@@ -70,20 +71,44 @@ const emptyFileShape: FileShape = {
   assistantTopics: [],
   careDigests: [],
   clinicalNotes: [],
+  notifications: [],
 };
 
+/**
+ * Only a missing file counts as an empty database. Anything else (such as a half-written file) is an
+ * error: treating it as empty would let the next write save an empty database over everything.
+ */
 async function readFile(): Promise<FileShape> {
+  let text: string;
   try {
-    const data = JSON.parse(await fs.readFile(dbPath(), "utf8")) as Partial<FileShape>;
-    return { ...emptyFileShape, ...data };
-  } catch {
-    return { ...emptyFileShape };
+    text = await fs.readFile(dbPath(), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return structuredClone(emptyFileShape);
+    throw error;
   }
+  return { ...structuredClone(emptyFileShape), ...(JSON.parse(text) as Partial<FileShape>) };
 }
 
+/** Writes a temporary file and renames it into place, so a reader never sees a half-written file. */
 async function writeFile(data: FileShape): Promise<void> {
   await fs.mkdir(path.dirname(dbPath()), { recursive: true });
-  await fs.writeFile(dbPath(), JSON.stringify(data, null, 2), "utf8");
+  const temp = `${dbPath()}.${process.pid}.${randomUUID()}.tmp`;
+  await fs.writeFile(temp, JSON.stringify(data, null, 2), "utf8");
+  await fs.rename(temp, dbPath());
+}
+
+// Every read-modify-write runs one at a time, so two requests can't each save their own stale copy
+// and lose the other's change.
+let writeQueue: Promise<unknown> = Promise.resolve();
+function update<T>(change: (data: FileShape) => T | Promise<T>): Promise<T> {
+  const run = writeQueue.then(async () => {
+    const data = await readFile();
+    const result = await change(data);
+    await writeFile(data);
+    return result;
+  });
+  writeQueue = run.catch(() => undefined);
+  return run;
 }
 
 /** Every key in the filter must match the document (equality, or array-contains when the field is an array). */
@@ -113,34 +138,34 @@ class JsonCollection<T> implements DataCollection<T> {
   }
 
   async insertOne(doc: T): Promise<unknown> {
-    const data = await readFile();
-    data[this.key].push(doc as Row);
-    await writeFile(data);
-    return { acknowledged: true };
+    return update((data) => {
+      data[this.key].push(doc as Row);
+      return { acknowledged: true };
+    });
   }
 
   async insertMany(docs: T[]): Promise<unknown> {
-    const data = await readFile();
-    data[this.key].push(...(docs as Row[]));
-    await writeFile(data);
-    return { acknowledged: true };
+    return update((data) => {
+      data[this.key].push(...(docs as Row[]));
+      return { acknowledged: true };
+    });
   }
 
-  async updateOne(filter: Record<string, unknown>, update: { $set: Partial<T> }): Promise<unknown> {
-    const data = await readFile();
-    const doc = data[this.key].find((item) => matches(item, filter));
-    if (doc) Object.assign(doc, update.$set);
-    await writeFile(data);
-    return { acknowledged: true };
+  async updateOne(filter: Record<string, unknown>, change: { $set: Partial<T> }): Promise<unknown> {
+    return update((data) => {
+      const doc = data[this.key].find((item) => matches(item, filter));
+      if (doc) Object.assign(doc, change.$set);
+      return { acknowledged: true };
+    });
   }
 
-  async findOneAndUpdate(filter: Record<string, unknown>, update: { $set: Partial<T> }): Promise<T | null> {
-    const data = await readFile();
-    const doc = data[this.key].find((item) => matches(item, filter));
-    if (!doc) return null;
-    Object.assign(doc, update.$set);
-    await writeFile(data);
-    return doc as T;
+  async findOneAndUpdate(filter: Record<string, unknown>, change: { $set: Partial<T> }): Promise<T | null> {
+    return update((data) => {
+      const doc = data[this.key].find((item) => matches(item, filter));
+      if (!doc) return null;
+      Object.assign(doc, change.$set);
+      return doc as T;
+    });
   }
 }
 
@@ -161,6 +186,7 @@ export async function getCollections(): Promise<{
   assistantTopics: DataCollection<AssistantTopic>;
   careDigests: DataCollection<CareDigest>;
   clinicalNotes: DataCollection<ClinicalNote>;
+  notifications: DataCollection<Notification>;
 }> {
   if (!process.env.MONGODB_URI) {
     // Local development fallback — no database required.
@@ -177,6 +203,7 @@ export async function getCollections(): Promise<{
       assistantTopics: new JsonCollection<AssistantTopic>("assistantTopics"),
       careDigests: new JsonCollection<CareDigest>("careDigests"),
       clinicalNotes: new JsonCollection<ClinicalNote>("clinicalNotes"),
+      notifications: new JsonCollection<Notification>("notifications"),
     };
   }
 
@@ -194,6 +221,7 @@ export async function getCollections(): Promise<{
     assistantTopics: db.collection("assistantTopics") as unknown as DataCollection<AssistantTopic>,
     careDigests: db.collection("careDigests") as unknown as DataCollection<CareDigest>,
     clinicalNotes: db.collection("clinicalNotes") as unknown as DataCollection<ClinicalNote>,
+    notifications: db.collection("notifications") as unknown as DataCollection<Notification>,
   };
 }
 
@@ -240,17 +268,17 @@ let rateLimitIndexReady: Promise<unknown> | null = null;
  */
 export async function incrementCounter(key: string, expiresAt: Date): Promise<number> {
   if (!process.env.MONGODB_URI) {
-    const data = await readFile();
-    const now = Date.now();
-    data.rateLimits = data.rateLimits.filter((row) => Date.parse(String(row.expiresAt)) > now);
-    let row = data.rateLimits.find((r) => r.key === key);
-    if (!row) {
-      row = { key, count: 0, expiresAt: expiresAt.toISOString() };
-      data.rateLimits.push(row);
-    }
-    row.count = Number(row.count) + 1;
-    await writeFile(data);
-    return row.count as number;
+    return update((data) => {
+      const now = Date.now();
+      data.rateLimits = data.rateLimits.filter((row) => Date.parse(String(row.expiresAt)) > now);
+      let row = data.rateLimits.find((r) => r.key === key);
+      if (!row) {
+        row = { key, count: 0, expiresAt: expiresAt.toISOString() };
+        data.rateLimits.push(row);
+      }
+      row.count = Number(row.count) + 1;
+      return row.count as number;
+    });
   }
 
   const db = await getMongoDb();
