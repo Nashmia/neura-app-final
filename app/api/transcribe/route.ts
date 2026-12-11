@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { findPatientForUser, getCollections } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { cleanTranscript, isMadeUpSegment, transcriptionPrompt, type WhisperSegment } from "@/lib/transcription";
+import { cleanTranscript, isMadeUpSegment, looksMadeUp, transcriptionPrompt, type WhisperSegment } from "@/lib/transcription";
 import { computeSpeechMarkers, type WordTiming } from "@/lib/speech-markers";
 
 export const maxDuration = 30;
@@ -40,6 +40,9 @@ export async function POST(request: Request) {
   if (!(audio instanceof Blob) || audio.size === 0) return NextResponse.json({ error: "No recording received. Please try again." }, { status: 400 });
   if (audio.size > MAX_BYTES) return NextResponse.json({ error: "That recording is too long. Please keep it under a minute." }, { status: 413 });
   const context = String(form?.get("context") ?? "");
+  // Seconds of voice the browser's level meter measured in the clip (absent when it couldn't measure).
+  const voicedRaw = form?.get("voiced");
+  const voiced = typeof voicedRaw === "string" && voicedRaw !== "" ? Number(voicedRaw) : null;
 
   // Names are only a hint: if the lookup fails, transcription still goes ahead without them.
   const patient = await getCollections()
@@ -73,6 +76,12 @@ export async function POST(request: Request) {
     // Drops what Whisper likely made up from silence or noise; "" when no real words are left.
     const text = cleanTranscript(data.text, data.segments);
     if (!text) return NextResponse.json({ error: "I didn't catch any words. Please try again, a little closer to the microphone." }, { status: 422 });
+    // Text that loops, or has far more words than the time spent speaking, was invented by Whisper
+    // from a near-silent clip (for instance when the start of a short word was lost).
+    if (looksMadeUp(text, voiced)) {
+      console.warn("Transcription rejected as made up:", { words: text.split(/\s+/).length, voiced });
+      return NextResponse.json({ error: "I didn't catch that clearly. Wait for the button to turn red, then say it again." }, { status: 422 });
+    }
     // Speech markers only count words from the segments that were kept.
     const dropped = (data.segments ?? []).filter(isMadeUpSegment);
     const words = Array.isArray(data.words)

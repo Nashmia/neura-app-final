@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanTranscript, transcriptionPrompt } from "../lib/transcription";
+import { cleanTranscript, looksMadeUp, transcriptionPrompt } from "../lib/transcription";
 
 test("gives Whisper the question, the family's names and hesitant speech", () => {
   const prompt = transcriptionPrompt("  Who is this\nin the \"photo\"? ", ["Margaret", "Priya", "", "Priya", "Bilal"]);
@@ -35,4 +35,22 @@ test("drops segments Whisper marks as not speech, and looping repeats", () => {
   ];
   assert.equal(cleanTranscript(segments.map((s) => s.text).join(""), segments), "My daughter is Priya.");
   assert.equal(cleanTranscript(" Thank you for watching.", [segments[1]]), "");
+});
+
+test("flags the looping text Whisper invents from a near-silent clip", () => {
+  const invented = "T the time to tell you. I'm not sure if I can get the time to tell you, but I'm not sure if I can get the time to tell you.";
+  assert.equal(looksMadeUp(invented), true);
+  assert.equal(looksMadeUp(invented, 0.5), true);
+});
+
+test("flags far more words than the measured speaking time allows", () => {
+  assert.equal(looksMadeUp("I am not sure if I can get it to work today.", 0.4), true);
+  assert.equal(looksMadeUp("It is winter now. In the morning I like to drink tea with my daughter.", 4.2), false);
+});
+
+test("keeps short and ordinary answers", () => {
+  assert.equal(looksMadeUp("Night.", 0.3), false);
+  assert.equal(looksMadeUp("I don't know, I don't know.", 1.5), false);
+  assert.equal(looksMadeUp("My daughter Priya and my son Bilal visited on Sunday."), false);
+  assert.equal(looksMadeUp("Good night.", null), false);
 });

@@ -49,3 +49,28 @@ export function cleanTranscript(text: string | undefined, segments?: WhisperSegm
   if (!/\p{L}|\p{N}/u.test(out)) return "";
   return out.charAt(0).toUpperCase() + out.slice(1);
 }
+
+/**
+ * Whether a transcript is most likely invented rather than heard. Two signs that Whisper filled a
+ * near-silent clip from its own imagination:
+ *   - far more words than the speaking time allows: `voicedSec` is how long the browser measured a
+ *     voice in the recording, and people say about 2–4 words a second, so allowing 9 plus a little
+ *     slack still flags e.g. twenty words from half a second of "night";
+ *   - a phrase of four or more words said twice over, the looping Whisper falls into on silence.
+ */
+export function looksMadeUp(text: string, voicedSec?: number | null): boolean {
+  const words = text.toLowerCase().replace(/[^\p{L}\p{N}'\s]/gu, " ").split(/\s+/).filter(Boolean);
+  if (voicedSec != null && Number.isFinite(voicedSec) && voicedSec >= 0) {
+    if (words.length >= 4 && words.length > Math.max(voicedSec, 0.4) * 9 + 3) return true;
+  }
+  for (let n = 4; n <= 8; n++) {
+    const seen = new Map<string, number>();
+    for (let i = 0; i + n <= words.length; i++) {
+      const phrase = words.slice(i, i + n).join(" ");
+      const at = seen.get(phrase);
+      if (at !== undefined && i - at >= n) return true; // repeated without overlapping itself
+      if (at === undefined) seen.set(phrase, i);
+    }
+  }
+  return false;
+}
