@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { findPatientForUser, getCollections } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { transcriptionPrompt } from "@/lib/transcription";
+import { cleanTranscript, isMadeUpSegment, transcriptionPrompt, type WhisperSegment } from "@/lib/transcription";
 import { computeSpeechMarkers, type WordTiming } from "@/lib/speech-markers";
 
 export const maxDuration = 30;
@@ -19,7 +19,9 @@ const MAX_BYTES = 8 * 1024 * 1024; // about 8 minutes of compressed speech; reco
  *
  * The prompt (lib/transcription.ts) gives Whisper the question being answered and the names of the
  * patient and their family, so short answers like "Priya" are heard as names rather than as
- * similar-sounding words, and keeps the "um"/"uh" the speech markers count. English is set
+ * similar-sounding words, and keeps the "um"/"uh" the speech markers count. It is written so it
+ * can't be "continued" into an invented answer, and cleanTranscript drops segments Whisper itself
+ * marks as non-speech, so a silent or noisy clip gets "didn't catch any words", not made-up text. English is set
  * explicitly (GROQ_STT_LANGUAGE overrides; "auto" lets Whisper guess) so a short or accented
  * answer isn't transcribed as another language.
  */
@@ -67,12 +69,16 @@ export async function POST(request: Request) {
       console.error("Transcription failed:", r.status, (await r.text()).slice(0, 300));
       return NextResponse.json({ error: "Couldn't understand the recording right now. Please try again or type instead." }, { status: 502 });
     }
-    const data = (await r.json()) as { text?: string; duration?: number; words?: WordTiming[] };
-    const raw = (data.text ?? "").trim();
-    // The prompt ends mid-sentence, so Whisper sometimes starts in lower case.
-    const text = raw.charAt(0).toUpperCase() + raw.slice(1);
+    const data = (await r.json()) as { text?: string; duration?: number; words?: WordTiming[]; segments?: WhisperSegment[] };
+    // Drops what Whisper likely made up from silence or noise; "" when no real words are left.
+    const text = cleanTranscript(data.text, data.segments);
     if (!text) return NextResponse.json({ error: "I didn't catch any words. Please try again, a little closer to the microphone." }, { status: 422 });
-    const speech = Array.isArray(data.words) ? computeSpeechMarkers(data.words, Number(data.duration) || 0) : null;
+    // Speech markers only count words from the segments that were kept.
+    const dropped = (data.segments ?? []).filter(isMadeUpSegment);
+    const words = Array.isArray(data.words)
+      ? data.words.filter((w) => !dropped.some((s) => w.start >= (s.start ?? Infinity) && w.start < (s.end ?? -Infinity)))
+      : null;
+    const speech = words ? computeSpeechMarkers(words, Number(data.duration) || 0) : null;
     return NextResponse.json({ text, speech });
   } catch (error) {
     console.error("Transcription error:", error);
