@@ -10,6 +10,10 @@ const MAX_SECONDS = 60;
 // catches clear silence (a muted or wrong microphone, where the level stays near zero); quiet
 // speech on a weak laptop mic still passes, and the server rejects clips with no real words.
 const SPEECH_LEVEL = 0.004;
+// Seconds of voice a recording needs to be sent. A one-word answer measures about 0.3 s; less
+// than this means the microphone isn't picking the speaker up, and Whisper given that invents
+// text ("Subtitles by the Amara.org community").
+const MIN_VOICED_SEC = 0.12;
 // After the tap the button says "Starting microphone…" until sound is really arriving (at least
 // this long), so a word said at once isn't lost while the mic and its gain control warm up.
 const MIN_WARMUP_MS = 350;
@@ -49,6 +53,7 @@ export function VoiceInputButton({ onText, onAudio, onError, context, disabled, 
   const button = useRef<HTMLButtonElement | null>(null);
   const meter = useRef<Meter | null>(null);
   const cancelled = useRef(false); // A second tap while the microphone is still opening.
+  const micName = useRef(""); // The browser's name for the microphone in use, for error messages.
 
   useEffect(() => {
     setSupported(typeof window !== "undefined" && "MediaRecorder" in window && Boolean(navigator.mediaDevices?.getUserMedia));
@@ -165,6 +170,7 @@ export function VoiceInputButton({ onText, onAudio, onError, context, disabled, 
         setState("idle");
         return;
       }
+      micName.current = stream.getAudioTracks()[0]?.label ?? "";
       const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported(t));
       const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
       chunks.current = [];
@@ -210,9 +216,10 @@ export function VoiceInputButton({ onText, onAudio, onError, context, disabled, 
       onError("That recording was too short. Wait for the button to turn red, then speak.");
       return;
     }
-    if (measured && measured.peak < SPEECH_LEVEL) {
+    const mic = micName.current ? ` on “${micName.current}”` : "";
+    if (measured && (measured.peak < SPEECH_LEVEL || measured.voicedSec < MIN_VOICED_SEC)) {
       setState("idle");
-      onError("I couldn't hear anything. Check that your microphone isn't muted and is the one selected in your browser, then try again, or type instead.");
+      onError(`I couldn't hear your voice${mic}. If that isn't the microphone you're speaking into, or it's muted, choose the right one from the microphone icon in your browser's address bar and try again, or type instead.`);
       return;
     }
     onAudio?.(blob);
@@ -224,7 +231,11 @@ export function VoiceInputButton({ onText, onAudio, onError, context, disabled, 
       const r = await fetch("/api/transcribe", { method: "POST", body: form });
       if (r.status === 401) return redirectToLogin();
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || "Couldn't understand the recording.");
+      if (!r.ok) {
+        // Nothing usable was heard: say which microphone was listening, in case it's the wrong one.
+        const hint = r.status === 422 && micName.current ? ` (Microphone in use: “${micName.current}”.)` : "";
+        throw new Error((d.error || "Couldn't understand the recording.") + hint);
+      }
       onText(d.text, d.speech ?? null);
     } catch (err) {
       onError(err instanceof Error && err.message !== "Failed to fetch" ? err.message : "Couldn't reach the server. Please type instead.");

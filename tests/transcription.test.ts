@@ -54,3 +54,10 @@ test("keeps short and ordinary answers", () => {
   assert.equal(looksMadeUp("My daughter Priya and my son Bilal visited on Sunday."), false);
   assert.equal(looksMadeUp("Good night.", null), false);
 });
+
+test("drops the lines Whisper invents from silence, like subtitle credits", () => {
+  assert.equal(cleanTranscript(" Subtitles by the Amara.org community", [{ text: " Subtitles by the Amara.org community", no_speech_prob: 0.2, avg_logprob: -0.5 }]), "");
+  assert.equal(cleanTranscript("Thank you for watching!"), "");
+  assert.equal(cleanTranscript(" Night. Please subscribe.", [{ text: " Night." }, { text: " Please subscribe." }]), "Night.");
+  assert.equal(cleanTranscript("My daughter watched the news with me."), "My daughter watched the news with me.");
+});

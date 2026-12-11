@@ -33,7 +33,25 @@ export type WhisperSegment = { text?: string; start?: number; end?: number; no_s
 export function isMadeUpSegment(s: WhisperSegment): boolean {
   const silent = (s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -1;
   const looping = (s.compression_ratio ?? 0) > 2.4;
-  return silent || looping;
+  return silent || looping || isKnownSilencePhrase(s.text ?? "");
+}
+
+/**
+ * Lines Whisper is known to produce from silence or noise, learned from the subtitle credits and
+ * video outros in its training data (e.g. "Subtitles by the Amara.org community"). Nobody answering
+ * a care check-in says these, so a segment containing one is dropped.
+ */
+const SILENCE_PHRASES = [
+  /amara\s*\.?\s*org/i,
+  /\bsub(title|titles|titled)\s+(by|provided|created|from)\b/i,
+  /\b(captions?|captioning|transcription|transcribed|translated|translation)\s+by\b/i,
+  /\bthanks?\s+(you\s+)?(so\s+much\s+)?for\s+watching\b/i,
+  /\b(please\s+)?(like\s+(and|&)\s+)?subscribe\b/i,
+  /\bdon'?t\s+forget\s+to\s+(like|subscribe)\b/i,
+];
+
+export function isKnownSilencePhrase(text: string): boolean {
+  return SILENCE_PHRASES.some((p) => p.test(text));
 }
 
 /**
@@ -44,6 +62,8 @@ export function cleanTranscript(text: string | undefined, segments?: WhisperSegm
   let out = text ?? "";
   if (Array.isArray(segments) && segments.some(isMadeUpSegment)) {
     out = segments.filter((s) => !isMadeUpSegment(s)).map((s) => s.text ?? "").join("");
+  } else if (!segments?.length && isKnownSilencePhrase(out)) {
+    out = "";
   }
   out = out.replace(/\s+/g, " ").trim();
   if (!/\p{L}|\p{N}/u.test(out)) return "";
