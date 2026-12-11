@@ -24,3 +24,6 @@ training/.dataset-cache.json
 .env*
 # Resume cache for training/generate_context_dataset.ts
 training/.context-dataset-cache.json
+
+# Playwright MCP page captures
+.playwright-mcp/
