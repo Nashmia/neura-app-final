@@ -69,6 +69,25 @@ export function HeroArt({ className }: { className?: string }) {
         className="hero-art-mask absolute inset-0 size-full"
       />
 
+      {/* Living glass: the inside of the sculpture gently breathes, with a soft inner
+          glow and a passing light sheen. A copy of the same image (same srcSet, so no
+          extra download) is clipped to the glass with a feathered edge, so the baked
+          outline, ring, backdrop and floor never move. Styles: globals.css `.hero-blob*`. */}
+      <div aria-hidden className="hero-blob">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/hero-sculpture-842.webp"
+          srcSet="/hero-sculpture-842.webp 842w, /hero-sculpture-1684.webp 1684w"
+          sizes="(min-width: 1024px) min(822px, 57vw), min(100vw, 640px)"
+          alt=""
+          width={SRC_W}
+          height={SRC_H}
+          className="hero-blob-body"
+        />
+        <span className="hero-blob-glow" />
+        <span className="hero-blob-sheen" />
+      </div>
+
       {/* Caption and its leader line */}
       <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="pointer-events-none absolute inset-0 size-full" aria-hidden>
         <path d="M531 100 588 61h6" fill="none" stroke="#c9d0ff" strokeOpacity={0.4} strokeWidth={1.1} strokeLinecap="round" strokeLinejoin="round" />

@@ -303,6 +303,76 @@ h1 em, h2 em, h3 em { font-style: italic; color: var(--accent-ink); }
 }
 
 /*
+  Hero sculpture motion (components/landing/hero-art.tsx). The sculpture is baked
+  into the raster with its ring, backdrop and floor, so the picture itself never
+  moves. Instead a box over the glass (artwork-frame percentages: left 42.4%,
+  top 25.5%, 28.8% x 55.5%) holds a copy of the same image, aligned pixel for
+  pixel, that gently breathes, plus a soft inner glow and a passing sheen. The
+  box's edge is feathered, so the glass outline and everything around it stay
+  put. Only transform and opacity animate: compositor-only, no layout or paint.
+*/
+.hero-blob {
+  position: absolute;
+  left: 42.4%;
+  top: 25.5%;
+  width: 28.8%;
+  height: 55.5%;
+  pointer-events: none;
+  overflow: hidden;
+  isolation: isolate;
+  -webkit-mask-image: radial-gradient(closest-side, #000 58%, transparent 92%);
+  mask-image: radial-gradient(closest-side, #000 58%, transparent 92%);
+}
+/* The copy covers the whole artwork frame relative to the box: 100/28.8, 100/55.5,
+   offset by 42.4/28.8 and 25.5/55.5. It scales around the sculpture's centre. */
+.hero-blob-body {
+  position: absolute;
+  left: -147.2222%;
+  top: -45.9459%;
+  width: 347.2222%;
+  height: 180.1802%;
+  max-width: none;
+  transform-origin: 56.8% 53.25%;
+  animation: hero-blob-body 7s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.hero-blob-glow,
+.hero-blob-sheen { position: absolute; mix-blend-mode: screen; will-change: transform, opacity; }
+.hero-blob-glow {
+  inset: 0;
+  background: radial-gradient(circle at 46% 40%, rgba(222, 228, 255, 0.7), rgba(160, 176, 255, 0.28) 36%, transparent 64%);
+  opacity: 0.15;
+  animation: hero-blob-breathe 7s ease-in-out infinite alternate;
+}
+.hero-blob-sheen {
+  top: -30%;
+  bottom: -30%;
+  left: 0;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55) 50%, transparent);
+  opacity: 0;
+  transform: translateX(-130%) skewX(-18deg);
+  animation: hero-blob-sheen 8s cubic-bezier(.45, 0, .25, 1) infinite 1.5s;
+}
+@keyframes hero-blob-body {
+  from { transform: scale(1) rotate(0deg); }
+  to { transform: scale(1.035) rotate(0.9deg); }
+}
+@keyframes hero-blob-breathe {
+  from { opacity: 0.15; transform: scale(0.92); }
+  to { opacity: 0.9; transform: scale(1.05); }
+}
+/* One sweep across the glass, then a rest, so it reads as a glint rather than a loop. */
+@keyframes hero-blob-sheen {
+  0% { opacity: 0; transform: translateX(-130%) skewX(-18deg); }
+  5%, 28% { opacity: 1; }
+  34%, 100% { opacity: 0; transform: translateX(290%) skewX(-18deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-blob { display: none; }
+}
+
+/*
   Landing hero cards (components/landing/hero-card.tsx).
   --art-w mirrors the artwork's rendered width (see HeroArt's classes in
   app/page.tsx) so the card's font size, and with it every em-based
