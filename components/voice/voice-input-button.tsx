@@ -6,10 +6,10 @@ import type { SpeechMarkers } from "@/lib/speech-markers";
 import { cn, redirectToLogin } from "@/lib/utils";
 
 const MAX_SECONDS = 60;
-// Loudest 50 ms of a recording must reach this RMS level (0–1) to count as speech. Room noise
-// with the browser's noise suppression sits well below 0.005; ordinary speech is above 0.03.
-// Below it nothing is sent: Whisper given near-silence tends to invent an answer.
-const SPEECH_LEVEL = 0.012;
+// The loudest moment of a recording must reach this RMS level (0–1) for it to be sent. It only
+// catches clear silence (a muted or wrong microphone, where the level stays near zero); quiet
+// speech on a weak laptop mic still passes, and the server rejects clips with no real words.
+const SPEECH_LEVEL = 0.004;
 
 /**
  * Tap to record, tap again to stop; the clip is transcribed by Whisper
@@ -36,7 +36,7 @@ export function VoiceInputButton({ onText, onAudio, onError, context, disabled, 
   const chunks = useRef<Blob[]>([]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const button = useRef<HTMLButtonElement | null>(null);
-  const meter = useRef<{ ctx: AudioContext; frame: number; peak: number } | null>(null);
+  const meter = useRef<{ ctx: AudioContext; frame: number; peak: number; heard: boolean } | null>(null);
 
   useEffect(() => {
     setSupported(typeof window !== "undefined" && "MediaRecorder" in window && Boolean(navigator.mediaDevices?.getUserMedia));
@@ -48,43 +48,63 @@ export function VoiceInputButton({ onText, onAudio, onError, context, disabled, 
   }, []);
 
   // Follows the microphone level: sets --mic-level (0–1) on the button for the ring, and keeps the
-  // recording's peak so near-silence isn't sent. Runs outside React state, so no re-renders.
-  function startMeter(stream: MediaStream) {
+  // recording's peak so clear silence isn't sent. Runs outside React state, so no re-renders.
+  // The AudioContext is created inside the tap itself (before the permission prompt): Safari, and
+  // Chrome on a page with no earlier tap, otherwise start it suspended, and a suspended meter reads
+  // pure zeros. The measurement is only trusted if the meter really ran.
+  function createMeterContext(): AudioContext | null {
     try {
       const ctx = new AudioContext();
+      void ctx.resume().catch(() => {});
+      return ctx;
+    } catch {
+      return null;
+    }
+  }
+
+  function startMeter(ctx: AudioContext | null, stream: MediaStream) {
+    if (!ctx) return;
+    try {
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 2048;
       ctx.createMediaStreamSource(stream).connect(analyser);
       const samples = new Float32Array(analyser.fftSize);
-      const state = { ctx, frame: 0, peak: 0 };
+      const state = { ctx, frame: 0, peak: 0, heard: false };
       const tick = () => {
         analyser.getFloatTimeDomainData(samples);
         let sum = 0;
         for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
         const rms = Math.sqrt(sum / samples.length);
+        if (rms > 0) state.heard = true; // Any real input has a noise floor; exact zeros mean no data.
         state.peak = Math.max(state.peak, rms);
-        button.current?.style.setProperty("--mic-level", Math.min(1, rms / 0.15).toFixed(3));
+        button.current?.style.setProperty("--mic-level", Math.min(1, rms / 0.12).toFixed(3));
         state.frame = requestAnimationFrame(tick);
       };
       tick();
       meter.current = state;
     } catch {
+      void ctx.close().catch(() => {});
       meter.current = null; // No level meter: recordings are sent as before.
     }
   }
 
-  /** Stops the meter and returns the recording's peak level, or null if it couldn't be measured. */
+  /**
+   * Stops the meter and returns the recording's peak level, or null when it can't be trusted
+   * (no meter, the audio context never ran, or it only ever read exact zeros).
+   */
   function stopMeter(): number | null {
     const state = meter.current;
     meter.current = null;
     button.current?.style.removeProperty("--mic-level");
     if (!state) return null;
     cancelAnimationFrame(state.frame);
+    const trusted = state.heard && state.ctx.state === "running";
     void state.ctx.close().catch(() => {});
-    return state.peak;
+    return trusted ? state.peak : null;
   }
 
   async function start() {
+    const meterContext = createMeterContext(); // Must happen in the tap, before any await.
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported(t));
@@ -97,7 +117,7 @@ export function VoiceInputButton({ onText, onAudio, onError, context, disabled, 
         void transcribe(new Blob(chunks.current, { type: rec.mimeType || type || "audio/webm" }), peak);
       };
       recorder.current = rec;
-      startMeter(stream);
+      startMeter(meterContext, stream);
       rec.start();
       setSeconds(0);
       setState("recording");
@@ -108,6 +128,7 @@ export function VoiceInputButton({ onText, onAudio, onError, context, disabled, 
         });
       }, 1000);
     } catch (err) {
+      void meterContext?.close().catch(() => {});
       const denied = err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "SecurityError");
       onError(denied ? "Microphone access was blocked. Allow the microphone in your browser's address bar, or type instead." : "Couldn't start the microphone. Please type instead.");
       setState("idle");
