@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { findPatientForUser, getCollections, withoutMongoId } from "@/lib/db";
 import { hashPassword, hashResetToken, setSession } from "@/lib/auth";
+import { homeFor } from "@/lib/access";
 
 /**
  * Step 2 of a password reset: the emailed token plus a new password. The token works once,
@@ -45,5 +46,5 @@ export async function POST(request: Request) {
 
   await setSession({ id: user.id, sessionVersion });
   const patient = await findPatientForUser(collections, user.id);
-  return NextResponse.json({ ok: true, hasPatient: Boolean(patient) });
+  return NextResponse.json({ ok: true, hasPatient: Boolean(patient), home: homeFor({ role: user.role, hasPatient: Boolean(patient) }) });
 }

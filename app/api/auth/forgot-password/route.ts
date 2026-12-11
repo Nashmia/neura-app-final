@@ -50,7 +50,13 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error("Failed to send password reset email:", error);
-    return NextResponse.json({ error: "We couldn't send the email. Please try again in a minute." }, { status: 502 });
+    // Undo the request so the person can retry straight away; otherwise the cooldown above
+    // would answer "sent" to a retry without sending anything. The unsent token is cleared too.
+    await collections.users.updateOne(
+      { id: user.id },
+      { $set: { resetTokenHash: user.resetTokenHash ?? "", resetTokenExpires: user.resetTokenExpires ?? "", resetRequestedAt: user.resetRequestedAt ?? "" } }
+    );
+    return NextResponse.json({ error: "We couldn't send the email. Please try again." }, { status: 502 });
   }
 
   return NextResponse.json({ message: SENT });
